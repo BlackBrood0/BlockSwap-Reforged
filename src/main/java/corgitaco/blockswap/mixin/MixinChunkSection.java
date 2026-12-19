@@ -10,14 +10,29 @@ package corgitaco.blockswap.mixin;
 
 import corgitaco.blockswap.config.BlockSwapConfig;
 import corgitaco.blockswap.swapper.Swapper;
+import corgitaco.blockswap.util.DimensionHolder;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 @Mixin(LevelChunkSection.class)
-public abstract class MixinChunkSection {
+public abstract class MixinChunkSection implements DimensionHolder {
+    @Unique
+    private Identifier blockswap$dimension;
+
+    @Override
+    public Identifier blockswap$getDimension() {
+        return this.blockswap$dimension;
+    }
+
+    @Override
+    public void blockswap$setDimension(Identifier dimension) {
+        this.blockswap$dimension = dimension;
+    }
 
     @ModifyVariable(
             method = "setBlockState(IIILnet/minecraft/world/level/block/state/BlockState;Z)Lnet/minecraft/world/level/block/state/BlockState;",
@@ -26,8 +41,20 @@ public abstract class MixinChunkSection {
             ordinal = 0
     )
     private BlockState replaceState(BlockState state) {
-        if (!BlockSwapConfig.getConfig(false).retroGen()) {
-            return Swapper.remapState(state);
+        boolean live = Swapper.isLivePlacement();
+        BlockSwapConfig config = live ? BlockSwapConfig.getPlacementConfig() : BlockSwapConfig.getWorldGenConfig();
+
+        if (live && config.onlySwapNaturalGeneration()) {
+            return state;
+        }
+
+        Identifier dim = this.blockswap$dimension;
+        if (dim == null) {
+            dim = Swapper.getCurrentDimension();
+        }
+
+        if (!config.retroGen() && config.contains(state, dim)) {
+            return Swapper.remapState(state, dim, config);
         }
         return state;
     }

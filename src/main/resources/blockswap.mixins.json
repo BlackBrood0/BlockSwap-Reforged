@@ -4,11 +4,15 @@
   "package": "corgitaco.blockswap.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "MixinChunkAccess",
     "MixinChunkHolder",
     "MixinChunkSection",
-    "MixinSerializableChunkData",
+    "MixinChunkStep",
     "MixinLevel",
-    "MixinLevelChunk"
+    "MixinLevelChunk",
+    "MixinProtoChunk",
+    "MixinSerializableChunkData",
+    "MixinWorldGenRegion"
   ],
   "client": [],
   "injectors": {

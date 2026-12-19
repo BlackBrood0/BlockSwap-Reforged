@@ -27,12 +27,19 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -83,8 +90,153 @@ public class BlockSwapUnitTest {
         assertNotNull(config);
         assertTrue(config.retroGen());
         assertFalse(config.generateAllKnownStates());
+        assertFalse(config.onlySwapNaturalGeneration());
         assertEquals(Blocks.DIRT, config.blockBlockMap().get(Blocks.COARSE_DIRT));
         assertEquals(Blocks.BIRCH_LOG, config.blockBlockMap().get(Blocks.OAK_LOG));
+    }
+
+    @Test
+    public void testOnlySwapNaturalGenerationConfigParsing() {
+        // 1. Explicitly true
+        String jsonTrue = """
+                {
+                    "swapper": {
+                        "minecraft:granite": "minecraft:diorite"
+                    },
+                    "onlySwapNaturalGeneration": true
+                }
+                """;
+        BlockSwapConfig configTrue = BlockSwapConfig.parseJsonString(jsonTrue);
+        assertNotNull(configTrue);
+        assertTrue(configTrue.onlySwapNaturalGeneration());
+
+        // 2. Snake case variant
+        String jsonSnake = """
+                {
+                    "swapper": {
+                        "minecraft:granite": "minecraft:diorite"
+                    },
+                    "only_swap_natural_generation": true
+                }
+                """;
+        BlockSwapConfig configSnake = BlockSwapConfig.parseJsonString(jsonSnake);
+        assertNotNull(configSnake);
+        assertTrue(configSnake.onlySwapNaturalGeneration());
+
+        // 3. Explicitly false
+        String jsonFalse = """
+                {
+                    "swapper": {
+                        "minecraft:granite": "minecraft:diorite"
+                    },
+                    "onlySwapNaturalGeneration": false
+                }
+                """;
+        BlockSwapConfig configFalse = BlockSwapConfig.parseJsonString(jsonFalse);
+        assertNotNull(configFalse);
+        assertFalse(configFalse.onlySwapNaturalGeneration());
+
+        // 4. Absent key defaults to false
+        String jsonAbsent = """
+                {
+                    "swapper": {
+                        "minecraft:granite": "minecraft:diorite"
+                    }
+                }
+                """;
+        BlockSwapConfig configAbsent = BlockSwapConfig.parseJsonString(jsonAbsent);
+        assertNotNull(configAbsent);
+        assertFalse(configAbsent.onlySwapNaturalGeneration());
+
+        // 5. Invalid string value falls back to false without crashing
+        String jsonInvalidString = """
+                {
+                    "swapper": {
+                        "minecraft:granite": "minecraft:diorite"
+                    },
+                    "onlySwapNaturalGeneration": "notABooleanValue"
+                }
+                """;
+        BlockSwapConfig configInvalid = BlockSwapConfig.parseJsonString(jsonInvalidString);
+        assertNotNull(configInvalid);
+        assertFalse(configInvalid.onlySwapNaturalGeneration());
+        assertEquals(Blocks.DIORITE, configInvalid.blockBlockMap().get(Blocks.GRANITE));
+
+        // 6. Invalid object value falls back to false without crashing
+        String jsonInvalidObj = """
+                {
+                    "swapper": {
+                        "minecraft:granite": "minecraft:diorite"
+                    },
+                    "onlySwapNaturalGeneration": { "invalid": true }
+                }
+                """;
+        BlockSwapConfig configInvalidObj = BlockSwapConfig.parseJsonString(jsonInvalidObj);
+        assertNotNull(configInvalidObj);
+        assertFalse(configInvalidObj.onlySwapNaturalGeneration());
+
+        // 7. String representation "true"
+        String jsonStringTrue = """
+                {
+                    "swapper": {
+                        "minecraft:granite": "minecraft:diorite"
+                    },
+                    "onlySwapNaturalGeneration": "true"
+                }
+                """;
+        BlockSwapConfig configStringTrue = BlockSwapConfig.parseJsonString(jsonStringTrue);
+        assertNotNull(configStringTrue);
+        assertTrue(configStringTrue.onlySwapNaturalGeneration());
+
+        // 8. Key alias "naturalOnly"
+        String jsonAlias = """
+                {
+                    "swapper": {
+                        "minecraft:granite": "minecraft:diorite"
+                    },
+                    "naturalOnly": true
+                }
+                """;
+        BlockSwapConfig configAlias = BlockSwapConfig.parseJsonString(jsonAlias);
+        assertNotNull(configAlias);
+        assertTrue(configAlias.onlySwapNaturalGeneration());
+    }
+
+    @Test
+    public void testLivePlacementTracker() {
+        Swapper.resetLivePlacement();
+        assertFalse(Swapper.isLivePlacement());
+
+        Swapper.enterLivePlacement();
+        assertTrue(Swapper.isLivePlacement());
+
+        // Nested call
+        Swapper.enterLivePlacement();
+        assertTrue(Swapper.isLivePlacement());
+
+        Swapper.exitLivePlacement();
+        assertTrue(Swapper.isLivePlacement());
+
+        Swapper.exitLivePlacement();
+        assertFalse(Swapper.isLivePlacement());
+
+        // Extra exit does not underflow
+        Swapper.exitLivePlacement();
+        assertFalse(Swapper.isLivePlacement());
+    }
+
+    @Test
+    public void testSerializationRoundTripWithOnlyNaturalGen() {
+        IdentityHashMap<net.minecraft.world.level.block.Block, net.minecraft.world.level.block.Block> blockMap = new IdentityHashMap<>();
+        blockMap.put(Blocks.GRANITE, Blocks.DIORITE);
+        BlockSwapConfig config = new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, true);
+
+        String json = config.toJsonString();
+        assertTrue(json.contains("\"onlySwapNaturalGeneration\":true"));
+
+        BlockSwapConfig parsed = BlockSwapConfig.parseJsonString(json);
+        assertTrue(parsed.onlySwapNaturalGeneration());
+        assertEquals(Blocks.DIORITE, parsed.blockBlockMap().get(Blocks.GRANITE));
     }
 
     @Test
@@ -204,15 +356,12 @@ public class BlockSwapUnitTest {
 
     @Test
     public void testWorldGenRegionChunkVerification() throws Exception {
-        Path regionDir = Path.of("run/world/dimensions/minecraft/overworld/region");
+        Path regionDir = Path.of("run/world/region");
         if (!Files.exists(regionDir)) {
-            regionDir = Path.of("run/world/region");
+            regionDir = Path.of("../run/world/region");
         }
         if (!Files.exists(regionDir)) {
-            regionDir = Path.of("../run/world/dimensions/minecraft/overworld/region");
-        }
-        if (!Files.exists(regionDir)) {
-            regionDir = Path.of("../../run/world/dimensions/minecraft/overworld/region");
+            regionDir = Path.of("../../run/world/region");
         }
         if (!Files.exists(regionDir)) {
             System.out.println("No region directory found, skipping region disk check");
@@ -223,6 +372,20 @@ public class BlockSwapUnitTest {
         int dioriteFoundCount = 0;
         try (java.nio.file.DirectoryStream<Path> stream = Files.newDirectoryStream(regionDir, "*.mca")) {
             for (Path mcaFile : stream) {
+                // Skip region files generated for GameTest structures at extreme coordinates (|rx| > 100 or |rz| > 100)
+                String fileName = mcaFile.getFileName().toString();
+                String[] parts = fileName.split("\\.");
+                if (parts.length >= 3) {
+                    try {
+                        int rx = Integer.parseInt(parts[1]);
+                        int rz = Integer.parseInt(parts[2]);
+                        if (Math.abs(rx) > 100 || Math.abs(rz) > 100) {
+                            continue;
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+
                 try (net.minecraft.world.level.chunk.storage.RegionFile regionFile = new net.minecraft.world.level.chunk.storage.RegionFile(
                         new net.minecraft.world.level.chunk.storage.RegionStorageInfo("world", Level.OVERWORLD, "region"),
                         mcaFile,
@@ -239,14 +402,17 @@ public class BlockSwapUnitTest {
                                         ListTag sections = tag.getListOrEmpty("sections");
                                         for (int s = 0; s < sections.size(); s++) {
                                             CompoundTag sec = sections.getCompoundOrEmpty(s);
-                                            java.util.Optional<CompoundTag> bsOpt = sec.getCompound("block_states");
-                                            if (bsOpt.isPresent()) {
-                                                CompoundTag bs = bsOpt.get();
+                                            sec.getCompound("block_states").ifPresent(bs -> {
                                                 ListTag pal = bs.getListOrEmpty("palette");
                                                 for (int p = 0; p < pal.size(); p++) {
-                                                    CompoundTag state = pal.getCompoundOrEmpty(p);
-                                                    String name = state.getStringOr("Name", "");
+                                                    String name = pal.getCompoundOrEmpty(p).getStringOr("Name", "");
                                                     assertNotEquals("minecraft:granite", name, "Found replaced block minecraft:granite in generated chunk at " + pos);
+                                                }
+                                            });
+                                            if (sec.getCompound("block_states").isPresent()) {
+                                                ListTag pal = sec.getCompoundOrEmpty("block_states").getListOrEmpty("palette");
+                                                for (int p = 0; p < pal.size(); p++) {
+                                                    String name = pal.getCompoundOrEmpty(p).getStringOr("Name", "");
                                                     if ("minecraft:diorite".equals(name)) {
                                                         dioriteFoundCount++;
                                                     }
@@ -317,6 +483,272 @@ public class BlockSwapUnitTest {
             assertEquals(Blocks.MOSSY_COBBLESTONE, Swapper.remapState(Blocks.COBBLESTONE.defaultBlockState()).getBlock());
         } finally {
             Files.deleteIfExists(tempConfigFile);
+        }
+    }
+
+    @Test
+    public void testTagParsingAndResolution() {
+        TagKey<net.minecraft.world.level.block.Block> testTag = TagKey.create(Registries.BLOCK, Identifier.parse("minecraft:coal_ores"));
+        BuiltInRegistries.BLOCK.prepareTagReload(new net.minecraft.tags.TagLoader.LoadResult<>(Registries.BLOCK, Map.of(testTag, List.of(
+                BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.COAL_ORE),
+                BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.DEEPSLATE_COAL_ORE)
+        )))).apply();
+
+        String json = """
+                {
+                    "swapper": {
+                        "#minecraft:coal_ores": "minecraft:infested_cobblestone"
+                    }
+                }
+                """;
+
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json).resolveTags();
+        assertNotNull(config);
+        assertEquals(Blocks.INFESTED_COBBLESTONE, config.blockBlockMap().get(Blocks.COAL_ORE));
+        assertEquals(Blocks.INFESTED_COBBLESTONE, config.blockBlockMap().get(Blocks.DEEPSLATE_COAL_ORE));
+    }
+
+    @Test
+    public void testTagWithDirectBlockOverride() {
+        TagKey<net.minecraft.world.level.block.Block> testTag = TagKey.create(Registries.BLOCK, Identifier.parse("minecraft:coal_ores"));
+        BuiltInRegistries.BLOCK.prepareTagReload(new net.minecraft.tags.TagLoader.LoadResult<>(Registries.BLOCK, Map.of(testTag, List.of(
+                BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.COAL_ORE),
+                BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.DEEPSLATE_COAL_ORE)
+        )))).apply();
+
+        String json = """
+                {
+                    "swapper": {
+                        "#minecraft:coal_ores": "minecraft:infested_cobblestone",
+                        "minecraft:coal_ore": "minecraft:diorite"
+                    }
+                }
+                """;
+
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json).resolveTags();
+        assertNotNull(config);
+        // Direct block override takes precedence
+        assertEquals(Blocks.DIORITE, config.blockBlockMap().get(Blocks.COAL_ORE));
+        // Other blocks in the tag receive the tag mapping
+        assertEquals(Blocks.INFESTED_COBBLESTONE, config.blockBlockMap().get(Blocks.DEEPSLATE_COAL_ORE));
+    }
+
+    @Test
+    public void testTagSerializationRoundTrip() {
+        TagKey<net.minecraft.world.level.block.Block> testTag = TagKey.create(Registries.BLOCK, Identifier.parse("c:ores"));
+        Map<TagKey<net.minecraft.world.level.block.Block>, net.minecraft.world.level.block.Block> tagMap = new LinkedHashMap<>();
+        tagMap.put(testTag, Blocks.INFESTED_COBBLESTONE);
+
+        BlockSwapConfig config = new BlockSwapConfig(new IdentityHashMap<>(), new IdentityHashMap<>(), tagMap, false, false, true);
+        String json = config.toJsonString();
+        assertTrue(json.contains("\"#c:ores\":\"minecraft:infested_cobblestone\""));
+
+        BlockSwapConfig parsed = BlockSwapConfig.parseJsonString(json);
+        assertTrue(parsed.tagBlockMap().containsKey(testTag));
+        assertEquals(Blocks.INFESTED_COBBLESTONE, parsed.tagBlockMap().get(testTag));
+    }
+
+    @Test
+    public void testGlobalDimensionCondition() {
+        String json = """
+                {
+                    "dimension": "minecraft:the_nether",
+                    "swapper": {
+                        "minecraft:dirt": "minecraft:sponge"
+                    }
+                }
+                """;
+
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json);
+        assertNotNull(config);
+        assertTrue(config.globalDimensions().contains(Identifier.parse("minecraft:the_nether")));
+
+        Identifier nether = Identifier.parse("minecraft:the_nether");
+        Identifier overworld = Identifier.parse("minecraft:overworld");
+
+        assertTrue(config.contains(Blocks.DIRT.defaultBlockState(), nether));
+        assertFalse(config.contains(Blocks.DIRT.defaultBlockState(), overworld));
+
+        assertEquals(Blocks.SPONGE, config.getTargetBlock(Blocks.DIRT, nether));
+        assertNull(config.getTargetBlock(Blocks.DIRT, overworld));
+
+        BlockState remappedNether = Swapper.remapState(Blocks.DIRT.defaultBlockState(), nether, config);
+        assertEquals(Blocks.SPONGE.defaultBlockState(), remappedNether);
+
+        BlockState remappedOverworld = Swapper.remapState(Blocks.DIRT.defaultBlockState(), overworld, config);
+        assertEquals(Blocks.DIRT.defaultBlockState(), remappedOverworld);
+    }
+
+    @Test
+    public void testPerSwapDimensionCondition() {
+        String json = """
+                {
+                    "swapper": {
+                        "minecraft:dirt": {
+                            "replaceWith": "minecraft:sponge",
+                            "dimension": "minecraft:overworld"
+                        },
+                        "minecraft:stone": {
+                            "replaceWith": "minecraft:granite",
+                            "dimension": "the_nether"
+                        }
+                    }
+                }
+                """;
+
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json);
+        assertNotNull(config);
+
+        Identifier overworld = Identifier.parse("minecraft:overworld");
+        Identifier nether = Identifier.parse("minecraft:the_nether");
+
+        // Dirt only swaps in overworld
+        assertTrue(config.contains(Blocks.DIRT.defaultBlockState(), overworld));
+        assertFalse(config.contains(Blocks.DIRT.defaultBlockState(), nether));
+        assertEquals(Blocks.SPONGE, config.getTargetBlock(Blocks.DIRT, overworld));
+        assertNull(config.getTargetBlock(Blocks.DIRT, nether));
+
+        // Stone only swaps in nether
+        assertTrue(config.contains(Blocks.STONE.defaultBlockState(), nether));
+        assertFalse(config.contains(Blocks.STONE.defaultBlockState(), overworld));
+        assertEquals(Blocks.GRANITE, config.getTargetBlock(Blocks.STONE, nether));
+        assertNull(config.getTargetBlock(Blocks.STONE, overworld));
+    }
+
+    @Test
+    public void testMultiDimensionCondition() {
+        String json = """
+                {
+                    "swapper": {
+                        "minecraft:dirt": {
+                            "replaceWith": "minecraft:sponge",
+                            "dimensions": ["minecraft:overworld", "minecraft:the_end"]
+                        }
+                    }
+                }
+                """;
+
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json);
+        assertNotNull(config);
+
+        Identifier overworld = Identifier.parse("minecraft:overworld");
+        Identifier end = Identifier.parse("minecraft:the_end");
+        Identifier nether = Identifier.parse("minecraft:the_nether");
+
+        assertTrue(config.contains(Blocks.DIRT.defaultBlockState(), overworld));
+        assertTrue(config.contains(Blocks.DIRT.defaultBlockState(), end));
+        assertFalse(config.contains(Blocks.DIRT.defaultBlockState(), nether));
+    }
+
+    @Test
+    public void testPerSwapOverridesGlobalDimension() {
+        String json = """
+                {
+                    "dimension": "minecraft:overworld",
+                    "swapper": {
+                        "minecraft:dirt": "minecraft:sponge",
+                        "minecraft:stone": {
+                            "replaceWith": "minecraft:granite",
+                            "dimension": "minecraft:the_nether"
+                        }
+                    }
+                }
+                """;
+
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json);
+        assertNotNull(config);
+
+        Identifier overworld = Identifier.parse("minecraft:overworld");
+        Identifier nether = Identifier.parse("minecraft:the_nether");
+
+        // Dirt inherits global overworld
+        assertTrue(config.contains(Blocks.DIRT.defaultBlockState(), overworld));
+        assertFalse(config.contains(Blocks.DIRT.defaultBlockState(), nether));
+
+        // Stone overrides to nether
+        assertTrue(config.contains(Blocks.STONE.defaultBlockState(), nether));
+        assertFalse(config.contains(Blocks.STONE.defaultBlockState(), overworld));
+    }
+
+    @Test
+    public void testTagWithDimensionCondition() {
+        TagKey<net.minecraft.world.level.block.Block> testTag = TagKey.create(Registries.BLOCK, Identifier.parse("minecraft:coal_ores"));
+        BuiltInRegistries.BLOCK.prepareTagReload(new net.minecraft.tags.TagLoader.LoadResult<>(Registries.BLOCK, Map.of(testTag, List.of(
+                BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.COAL_ORE),
+                BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.DEEPSLATE_COAL_ORE)
+        )))).apply();
+
+        String json = """
+                {
+                    "swapper": {
+                        "#minecraft:coal_ores": {
+                            "replaceWith": "minecraft:infested_cobblestone",
+                            "dimension": "minecraft:the_nether"
+                        }
+                    }
+                }
+                """;
+
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json).resolveTags();
+        assertNotNull(config);
+
+        Identifier nether = Identifier.parse("minecraft:the_nether");
+        Identifier overworld = Identifier.parse("minecraft:overworld");
+
+        assertTrue(config.contains(Blocks.COAL_ORE.defaultBlockState(), nether));
+        assertTrue(config.contains(Blocks.DEEPSLATE_COAL_ORE.defaultBlockState(), nether));
+
+        assertFalse(config.contains(Blocks.COAL_ORE.defaultBlockState(), overworld));
+        assertFalse(config.contains(Blocks.DEEPSLATE_COAL_ORE.defaultBlockState(), overworld));
+    }
+
+    @Test
+    public void testPlacementAndWorldGenConfigSeparationOnReload() throws Exception {
+        Path tempDir = Files.createTempDirectory("blockswap_reload_test");
+        Path originalConfigPath = BlockSwap.CONFIG_PATH;
+        try {
+            BlockSwap.CONFIG_PATH = tempDir;
+
+            // Initial config
+            String initialJson = """
+                    {
+                        "swapper": {
+                            "minecraft:dirt": "minecraft:sponge"
+                        }
+                    }
+                    """;
+            Files.writeString(tempDir.resolve("block_swap.json5"), initialJson);
+
+            BlockSwapConfig initial = BlockSwapConfig.loadFromFile(tempDir.resolve("block_swap.json5"));
+            BlockSwapConfig.setWorldGenConfig(initial);
+            BlockSwapConfig.setPlacementConfig(initial);
+
+            assertEquals(Blocks.SPONGE, BlockSwapConfig.getWorldGenConfig().getTargetBlock(Blocks.DIRT, null));
+            assertEquals(Blocks.SPONGE, BlockSwapConfig.getPlacementConfig().getTargetBlock(Blocks.DIRT, null));
+
+            // User updates config on disk
+            String updatedJson = """
+                    {
+                        "swapper": {
+                            "minecraft:dirt": "minecraft:emerald_block",
+                            "minecraft:stone": "minecraft:diamond_block"
+                        }
+                    }
+                    """;
+            Files.writeString(tempDir.resolve("block_swap.json5"), updatedJson);
+
+            // Execute placement reload (simulate /blockswap reload)
+            BlockSwapConfig.reloadPlacementConfig();
+
+            // WorldGen config must remain UNCHANGED
+            assertEquals(Blocks.SPONGE, BlockSwapConfig.getWorldGenConfig().getTargetBlock(Blocks.DIRT, null));
+            assertNull(BlockSwapConfig.getWorldGenConfig().getTargetBlock(Blocks.STONE, null));
+
+            // Placement config must be RELOADED
+            assertEquals(Blocks.EMERALD_BLOCK, BlockSwapConfig.getPlacementConfig().getTargetBlock(Blocks.DIRT, null));
+            assertEquals(Blocks.DIAMOND_BLOCK, BlockSwapConfig.getPlacementConfig().getTargetBlock(Blocks.STONE, null));
+        } finally {
+            BlockSwap.CONFIG_PATH = originalConfigPath;
         }
     }
 }

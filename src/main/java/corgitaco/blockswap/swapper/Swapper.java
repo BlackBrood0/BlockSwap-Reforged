@@ -10,8 +10,6 @@ package corgitaco.blockswap.swapper;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonElement;
-import com.mojang.serialization.JsonOps;
 import corgitaco.blockswap.BlockSwap;
 import corgitaco.blockswap.config.BlockSwapConfig;
 import corgitaco.blockswap.util.TickHelper;
@@ -29,38 +27,73 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.*;
 
 public class Swapper {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Map<BlockState, BlockState> REMAP_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final ThreadLocal<int[]> LIVE_DEPTH = ThreadLocal.withInitial(() -> new int[1]);
+    private static final ThreadLocal<ArrayDeque<Identifier>> DIMENSION_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
-    public static void clearCache() {
-        REMAP_CACHE.clear();
+    public static void enterLivePlacement() {
+        LIVE_DEPTH.get()[0]++;
     }
 
-    public static BlockState remapState(BlockState incomingState) {
-        BlockState cached = REMAP_CACHE.get(incomingState);
-        if (cached != null) {
-            return cached;
+    public static void exitLivePlacement() {
+        int[] depth = LIVE_DEPTH.get();
+        if (depth[0] > 0) {
+            depth[0]--;
         }
+    }
 
-        BlockSwapConfig config = BlockSwapConfig.getConfig(false);
+    public static boolean isLivePlacement() {
+        return LIVE_DEPTH.get()[0] > 0;
+    }
 
+    public static void resetLivePlacement() {
+        LIVE_DEPTH.get()[0] = 0;
+        clearCurrentDimension();
+    }
+
+    public static void pushDimension(Identifier dimension) {
+        if (dimension != null) {
+            DIMENSION_STACK.get().push(dimension);
+        }
+    }
+
+    public static void popDimension() {
+        ArrayDeque<Identifier> stack = DIMENSION_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+    }
+
+    public static Identifier getCurrentDimension() {
+        ArrayDeque<Identifier> stack = DIMENSION_STACK.get();
+        return stack.isEmpty() ? null : stack.peek();
+    }
+
+    public static void setCurrentDimension(Identifier dimension) {
+        ArrayDeque<Identifier> stack = DIMENSION_STACK.get();
+        stack.clear();
+        if (dimension != null) {
+            stack.push(dimension);
+        }
+    }
+
+    public static void clearCurrentDimension() {
+        DIMENSION_STACK.get().clear();
+    }
+
+    public static BlockState remapState(BlockState incomingState, Identifier currentDimension, BlockSwapConfig config) {
         // 1. Explicit block state mapping takes precedence
-        if (config.blockStateBlockStateMap().containsKey(incomingState)) {
-            BlockState mapped = config.blockStateBlockStateMap().get(incomingState);
-            REMAP_CACHE.put(incomingState, mapped);
-            return mapped;
+        BlockState stateTarget = config.getTargetState(incomingState, currentDimension);
+        if (stateTarget != null) {
+            return stateTarget;
         }
 
         // 2. Block-to-block mapping with property transfer
-        Block targetBlock = config.blockBlockMap().get(incomingState.getBlock());
+        Block targetBlock = config.getTargetBlock(incomingState.getBlock(), currentDimension);
         if (targetBlock == null) {
-            REMAP_CACHE.put(incomingState, incomingState);
             return incomingState;
         }
 
@@ -73,8 +106,15 @@ public class Swapper {
             }
         }
 
-        REMAP_CACHE.put(incomingState, newState);
         return newState;
+    }
+
+    public static BlockState remapState(BlockState incomingState, Identifier currentDimension) {
+        return remapState(incomingState, currentDimension, BlockSwapConfig.getConfig(false));
+    }
+
+    public static BlockState remapState(BlockState incomingState) {
+        return remapState(incomingState, getCurrentDimension(), BlockSwapConfig.getConfig(false));
     }
 
     @SuppressWarnings("unchecked")
@@ -96,10 +136,11 @@ public class Swapper {
     }
 
     public static void runRetroGenerator(LevelChunk chunk) {
-        BlockSwapConfig config = BlockSwapConfig.getConfig(false);
+        BlockSwapConfig config = BlockSwapConfig.getWorldGenConfig();
         if (config.retroGen() && chunk instanceof TickHelper tickHelper) {
             if (!tickHelper.markTickDirty()) {
                 Level world = chunk.getLevel();
+                Identifier dim = world != null ? world.dimension().identifier() : null;
                 LevelChunkSection[] sections = chunk.getSections();
                 for (int i = 0; i < sections.length; i++) {
                     LevelChunkSection section = sections[i];
@@ -114,8 +155,8 @@ public class Swapper {
                                             SectionPos.sectionToBlockCoord(chunk.getPos().z()) + z
                                     );
                                     BlockState state = world.getBlockState(blockPos);
-                                    if (config.contains(state)) {
-                                        world.setBlock(blockPos, remapState(state), 2);
+                                    if (config.contains(state, dim)) {
+                                        world.setBlock(blockPos, remapState(state, dim, config), 2);
                                     }
                                 }
                             }
@@ -147,11 +188,15 @@ public class Swapper {
                 if (!Files.exists(filePath)) {
                     try {
                         Files.createDirectories(filePath.getParent());
-                        JsonElement json = BlockState.CODEC.listOf().encodeStart(JsonOps.INSTANCE, states)
-                                .getOrThrow(IllegalStateException::new);
-                        Files.writeString(filePath, GSON.toJson(json));
-                    } catch (IOException | IllegalStateException e) {
-                        BlockSwap.LOGGER.error("Failed to generate known states for block {}", key, e);
+                        com.google.gson.JsonArray stateArray = new com.google.gson.JsonArray();
+                        for (BlockState state : states) {
+                            BlockState.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, state)
+                                    .result()
+                                    .ifPresent(stateArray::add);
+                        }
+                        Files.writeString(filePath, GSON.toJson(stateArray));
+                    } catch (IOException e) {
+                        BlockSwap.LOGGER.error("Failed to generate known states for {}", key, e);
                     }
                 }
             });

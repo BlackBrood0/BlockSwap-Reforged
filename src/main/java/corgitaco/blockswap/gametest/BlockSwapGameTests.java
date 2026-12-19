@@ -10,6 +10,7 @@ package corgitaco.blockswap.gametest;
 
 import corgitaco.blockswap.BlockSwap;
 import corgitaco.blockswap.config.BlockSwapConfig;
+import corgitaco.blockswap.swapper.Swapper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -18,16 +19,27 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
 import net.minecraft.gametest.framework.TestEnvironmentDefinition;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.function.Consumer;
@@ -50,6 +62,20 @@ public class BlockSwapGameTests {
         register(event, env, "test_unmapped_block_remains_unchanged", emptyStructure, BlockSwapGameTests::testUnmappedBlockRemainsUnchanged);
         register(event, env, "test_empty_config_changes_nothing", emptyStructure, BlockSwapGameTests::testEmptyConfigChangesNothing);
         register(event, env, "test_config_reload", emptyStructure, BlockSwapGameTests::testConfigReload);
+
+        register(event, env, "test_option_true_live_placement_granite_not_swapped", emptyStructure, BlockSwapGameTests::testOptionTrueLivePlacementGraniteNotSwapped);
+        register(event, env, "test_player_place_at_granite_not_swapped", emptyStructure, BlockSwapGameTests::testPlayerPlaceAtGraniteNotSwapped);
+        register(event, env, "test_option_true_live_placement_axis_not_swapped", emptyStructure, BlockSwapGameTests::testOptionTrueLivePlacementAxisNotSwapped);
+        register(event, env, "test_option_true_live_placement_stairs_not_swapped", emptyStructure, BlockSwapGameTests::testOptionTrueLivePlacementStairsNotSwapped);
+        register(event, env, "test_option_true_dynamic_toggle_between_world_loads", emptyStructure, BlockSwapGameTests::testOptionTrueDynamicToggleBetweenWorldLoads);
+        register(event, env, "test_world_gen_chunk_section_swapping_when_natural_only_is_true", emptyStructure, BlockSwapGameTests::testWorldGenChunkSectionSwappingWhenNaturalOnlyIsTrue);
+        register(event, env, "test_option_true_piston_pushing_block", emptyStructure, BlockSwapGameTests::testOptionTruePistonPushingBlock);
+
+        register(event, env, "test_tag_swapper_ore_replacement", emptyStructure, BlockSwapGameTests::testTagSwapperOreReplacement);
+        register(event, env, "test_tag_swapper_with_only_natural_gen_player_placement", emptyStructure, BlockSwapGameTests::testTagSwapperWithOnlyNaturalGenPlayerPlacement);
+
+        register(event, env, "test_dimension_condition_in_game_test", emptyStructure, BlockSwapGameTests::testDimensionConditionInGameTest);
+        register(event, env, "test_block_swap_reload_command", emptyStructure, BlockSwapGameTests::testBlockSwapReloadCommand);
     }
 
     public static class BlockSwapTestInstance extends BlockBasedTestInstance {
@@ -73,7 +99,7 @@ public class BlockSwapGameTests {
     }
 
     private static void setupTestConfig() {
-        IdentityHashMap<net.minecraft.world.level.block.Block, net.minecraft.world.level.block.Block> blockMap = new IdentityHashMap<>();
+        IdentityHashMap<Block, Block> blockMap = new IdentityHashMap<>();
         blockMap.put(Blocks.GRANITE, Blocks.DIORITE);
         blockMap.put(Blocks.OAK_LOG, Blocks.BIRCH_LOG);
         blockMap.put(Blocks.OAK_STAIRS, Blocks.BIRCH_STAIRS);
@@ -200,7 +226,7 @@ public class BlockSwapGameTests {
     }
 
     public static void testConfigReload(GameTestHelper helper) {
-        IdentityHashMap<net.minecraft.world.level.block.Block, net.minecraft.world.level.block.Block> initialMap = new IdentityHashMap<>();
+        IdentityHashMap<Block, Block> initialMap = new IdentityHashMap<>();
         initialMap.put(Blocks.GRANITE, Blocks.DIORITE);
         BlockSwapConfig.getConfig(new BlockSwapConfig(initialMap, new IdentityHashMap<>(), false, false));
 
@@ -208,7 +234,7 @@ public class BlockSwapGameTests {
         helper.setBlock(pos, Blocks.GRANITE);
         helper.assertBlockPresent(Blocks.DIORITE, pos);
 
-        IdentityHashMap<net.minecraft.world.level.block.Block, net.minecraft.world.level.block.Block> reloadedMap = new IdentityHashMap<>();
+        IdentityHashMap<Block, Block> reloadedMap = new IdentityHashMap<>();
         reloadedMap.put(Blocks.COBBLESTONE, Blocks.MOSSY_COBBLESTONE);
         BlockSwapConfig.getConfig(new BlockSwapConfig(reloadedMap, new IdentityHashMap<>(), false, false));
 
@@ -219,5 +245,286 @@ public class BlockSwapGameTests {
         helper.assertBlockPresent(Blocks.MOSSY_COBBLESTONE, pos);
 
         helper.succeed();
+    }
+
+    public static void testOptionTrueLivePlacementGraniteNotSwapped(GameTestHelper helper) {
+        IdentityHashMap<Block, Block> blockMap = new IdentityHashMap<>();
+        blockMap.put(Blocks.GRANITE, Blocks.DIORITE);
+        BlockSwapConfig.getConfig(new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, true));
+
+        BlockPos pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, Blocks.GRANITE);
+        helper.assertBlockPresent(Blocks.GRANITE, pos);
+        helper.succeed();
+    }
+
+    public static void testPlayerPlaceAtGraniteNotSwapped(GameTestHelper helper) {
+        IdentityHashMap<Block, Block> blockMap = new IdentityHashMap<>();
+        blockMap.put(Blocks.GRANITE, Blocks.DIORITE);
+        BlockSwapConfig.getConfig(new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, true));
+
+        BlockPos basePos = new BlockPos(1, 1, 1);
+        BlockPos placePos = new BlockPos(1, 2, 1);
+        helper.setBlock(basePos, Blocks.STONE);
+        helper.setBlock(placePos, Blocks.AIR);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        ItemStack stack = new ItemStack(Items.GRANITE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        helper.placeAt(player, stack, basePos, Direction.UP);
+
+        helper.assertBlockPresent(Blocks.GRANITE, placePos);
+        helper.succeed();
+    }
+
+    public static void testOptionTrueLivePlacementAxisNotSwapped(GameTestHelper helper) {
+        IdentityHashMap<Block, Block> blockMap = new IdentityHashMap<>();
+        blockMap.put(Blocks.OAK_LOG, Blocks.BIRCH_LOG);
+        BlockSwapConfig.getConfig(new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, true));
+
+        BlockPos pos = new BlockPos(1, 1, 1);
+        BlockState oakLogZ = Blocks.OAK_LOG.defaultBlockState().setValue(RotatedPillarBlock.AXIS, Direction.Axis.Z);
+        helper.setBlock(pos, oakLogZ);
+
+        BlockState result = helper.getBlockState(pos);
+        if (!result.is(Blocks.OAK_LOG)) {
+            helper.fail("Expected oak_log to remain unswapped, but got " + result.getBlock(), pos);
+        }
+        if (result.getValue(RotatedPillarBlock.AXIS) != Direction.Axis.Z) {
+            helper.fail("Expected axis Z on unswapped oak_log, but got " + result.getValue(RotatedPillarBlock.AXIS), pos);
+        }
+        helper.succeed();
+    }
+
+    public static void testOptionTrueLivePlacementStairsNotSwapped(GameTestHelper helper) {
+        IdentityHashMap<Block, Block> blockMap = new IdentityHashMap<>();
+        blockMap.put(Blocks.OAK_STAIRS, Blocks.BIRCH_STAIRS);
+        BlockSwapConfig.getConfig(new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, true));
+
+        BlockPos pos = new BlockPos(1, 1, 1);
+        BlockState oakStairs = Blocks.OAK_STAIRS.defaultBlockState()
+                .setValue(StairBlock.FACING, Direction.SOUTH)
+                .setValue(StairBlock.HALF, Half.TOP)
+                .setValue(StairBlock.SHAPE, StairsShape.INNER_LEFT);
+        helper.setBlock(pos, oakStairs);
+
+        BlockState result = helper.getBlockState(pos);
+        if (!result.is(Blocks.OAK_STAIRS)) {
+            helper.fail("Expected oak_stairs to remain unswapped, but got " + result.getBlock(), pos);
+        }
+        if (result.getValue(StairBlock.FACING) != Direction.SOUTH) {
+            helper.fail("Expected facing SOUTH on oak_stairs", pos);
+        }
+        if (result.getValue(StairBlock.HALF) != Half.TOP) {
+            helper.fail("Expected half TOP on oak_stairs", pos);
+        }
+        if (result.getValue(StairBlock.SHAPE) != StairsShape.INNER_LEFT) {
+            helper.fail("Expected shape INNER_LEFT on oak_stairs", pos);
+        }
+        helper.succeed();
+    }
+
+    public static void testOptionTrueDynamicToggleBetweenWorldLoads(GameTestHelper helper) {
+        IdentityHashMap<Block, Block> blockMap = new IdentityHashMap<>();
+        blockMap.put(Blocks.GRANITE, Blocks.DIORITE);
+        BlockPos pos = new BlockPos(1, 1, 1);
+
+        BlockSwapConfig.getConfig(new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, false));
+        helper.setBlock(pos, Blocks.GRANITE);
+        helper.assertBlockPresent(Blocks.DIORITE, pos);
+
+        BlockSwapConfig.getConfig(new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, true));
+        helper.setBlock(pos, Blocks.GRANITE);
+        helper.assertBlockPresent(Blocks.GRANITE, pos);
+
+        BlockSwapConfig.getConfig(new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, false));
+        helper.setBlock(pos, Blocks.GRANITE);
+        helper.assertBlockPresent(Blocks.DIORITE, pos);
+
+        helper.succeed();
+    }
+
+    public static void testWorldGenChunkSectionSwappingWhenNaturalOnlyIsTrue(GameTestHelper helper) {
+        IdentityHashMap<Block, Block> blockMap = new IdentityHashMap<>();
+        blockMap.put(Blocks.GRANITE, Blocks.DIORITE);
+        BlockSwapConfig.getConfig(new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, true));
+
+        BlockPos absolutePos = helper.absolutePos(new BlockPos(1, 1, 1));
+        LevelChunk chunk = helper.getLevel().getChunkAt(absolutePos);
+        int sectionIndex = chunk.getSectionIndex(absolutePos.getY());
+        LevelChunkSection section = chunk.getSection(sectionIndex);
+
+        int localX = absolutePos.getX() & 15;
+        int localY = absolutePos.getY() & 15;
+        int localZ = absolutePos.getZ() & 15;
+
+        Swapper.resetLivePlacement();
+
+        section.setBlockState(localX, localY, localZ, Blocks.GRANITE.defaultBlockState(), false);
+        BlockState placedState = section.getBlockState(localX, localY, localZ);
+
+        if (!placedState.is(Blocks.DIORITE)) {
+            helper.fail("Expected direct chunk section placement to be swapped to diorite during worldgen context, but got " + placedState.getBlock(), new BlockPos(1, 1, 1));
+        }
+
+        helper.succeed();
+    }
+
+    public static void testOptionTruePistonPushingBlock(GameTestHelper helper) {
+        IdentityHashMap<Block, Block> blockMap = new IdentityHashMap<>();
+        blockMap.put(Blocks.GRANITE, Blocks.DIORITE);
+        BlockSwapConfig.getConfig(new BlockSwapConfig(blockMap, new IdentityHashMap<>(), false, false, true));
+
+        BlockPos pistonPos = new BlockPos(1, 1, 1);
+        BlockPos granitePos = new BlockPos(2, 1, 1);
+        BlockPos destinationPos = new BlockPos(3, 1, 1);
+
+        helper.setBlock(destinationPos, Blocks.AIR);
+        helper.setBlock(granitePos, Blocks.GRANITE);
+        helper.setBlock(pistonPos, Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.EAST));
+
+        BlockPos redstonePos = new BlockPos(1, 2, 1);
+        helper.setBlock(redstonePos, Blocks.REDSTONE_BLOCK);
+
+        helper.runAtTickTime(15, () -> {
+            BlockState pushedBlock = helper.getBlockState(destinationPos);
+            if (!pushedBlock.is(Blocks.GRANITE)) {
+                helper.fail("Expected granite moved by piston to remain granite, but was " + pushedBlock.getBlock(), destinationPos);
+            }
+            helper.succeed();
+        });
+    }
+
+    public static void testTagSwapperOreReplacement(GameTestHelper helper) {
+        String json = """
+                {
+                    "swapper": {
+                        "#c:ores": "minecraft:infested_cobblestone"
+                    },
+                    "onlySwapNaturalGeneration": false
+                }
+                """;
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json).resolveTags();
+        BlockSwapConfig.getConfig(config);
+
+        BlockPos pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, Blocks.COAL_ORE);
+        helper.assertBlockPresent(Blocks.INFESTED_COBBLESTONE, pos);
+
+        helper.setBlock(pos, Blocks.DIAMOND_ORE);
+        helper.assertBlockPresent(Blocks.INFESTED_COBBLESTONE, pos);
+
+        helper.succeed();
+    }
+
+    public static void testTagSwapperWithOnlyNaturalGenPlayerPlacement(GameTestHelper helper) {
+        String json = """
+                {
+                    "swapper": {
+                        "#c:ores": "minecraft:infested_cobblestone"
+                    },
+                    "onlySwapNaturalGeneration": true
+                }
+                """;
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json).resolveTags();
+        BlockSwapConfig.getConfig(config);
+
+        BlockPos basePos = new BlockPos(1, 1, 1);
+        BlockPos placePos = new BlockPos(1, 2, 1);
+        helper.setBlock(basePos, Blocks.STONE);
+        helper.setBlock(placePos, Blocks.AIR);
+
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        ItemStack stack = new ItemStack(Items.DIAMOND_ORE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        helper.placeAt(player, stack, basePos, Direction.UP);
+
+        helper.assertBlockPresent(Blocks.DIAMOND_ORE, placePos);
+        helper.succeed();
+    }
+
+    public static void testDimensionConditionInGameTest(GameTestHelper helper) {
+        String json = """
+                {
+                    "swapper": {
+                        "minecraft:granite": {
+                            "replaceWith": "minecraft:diorite",
+                            "dimension": "minecraft:overworld"
+                        },
+                        "minecraft:andesite": {
+                            "replaceWith": "minecraft:sponge",
+                            "dimension": "minecraft:the_nether"
+                        }
+                    },
+                    "onlySwapNaturalGeneration": false
+                }
+                """;
+        BlockSwapConfig config = BlockSwapConfig.parseJsonString(json).resolveTags();
+        BlockSwapConfig.setPlacementConfig(config);
+        BlockSwapConfig.setWorldGenConfig(config);
+
+        BlockPos pos1 = new BlockPos(1, 1, 1);
+        BlockPos pos2 = new BlockPos(1, 2, 1);
+
+        helper.setBlock(pos1, Blocks.GRANITE);
+        helper.assertBlockPresent(Blocks.DIORITE, pos1);
+
+        helper.setBlock(pos2, Blocks.ANDESITE);
+        helper.assertBlockPresent(Blocks.ANDESITE, pos2);
+
+        helper.succeed();
+    }
+
+    public static void testBlockSwapReloadCommand(GameTestHelper helper) {
+        Path configFile = BlockSwap.CONFIG_PATH.resolve("block_swap.json5");
+        try {
+            Files.createDirectories(configFile.getParent());
+
+            String initialJson = """
+                    {
+                        "swapper": {
+                            "minecraft:granite": "minecraft:diorite"
+                        },
+                        "onlySwapNaturalGeneration": false
+                    }
+                    """;
+            Files.writeString(configFile, initialJson);
+
+            BlockSwapConfig initial = BlockSwapConfig.loadFromFile(configFile).resolveTags();
+            BlockSwapConfig.setWorldGenConfig(initial);
+            BlockSwapConfig.setPlacementConfig(initial);
+
+            BlockPos pos = new BlockPos(1, 1, 1);
+            helper.setBlock(pos, Blocks.GRANITE);
+            helper.assertBlockPresent(Blocks.DIORITE, pos);
+
+            String updatedJson = """
+                    {
+                        "swapper": {
+                            "minecraft:granite": "minecraft:emerald_block"
+                        },
+                        "onlySwapNaturalGeneration": false
+                    }
+                    """;
+            Files.writeString(configFile, updatedJson);
+
+            helper.getLevel().getServer().getCommands().performPrefixedCommand(
+                    helper.getLevel().getServer().createCommandSourceStack(),
+                    "blockswap reload"
+            );
+
+            Identifier overworld = helper.getLevel().dimension().identifier();
+            if (BlockSwapConfig.getWorldGenConfig().getTargetBlock(Blocks.GRANITE, overworld) != Blocks.DIORITE) {
+                helper.fail("Expected worldGenConfig granite target to remain diorite, but was "
+                        + BlockSwapConfig.getWorldGenConfig().getTargetBlock(Blocks.GRANITE, overworld));
+            }
+
+            helper.setBlock(pos, Blocks.AIR);
+            helper.setBlock(pos, Blocks.GRANITE);
+            helper.assertBlockPresent(Blocks.EMERALD_BLOCK, pos);
+
+            helper.succeed();
+        } catch (Exception e) {
+            helper.fail("Exception during reload command gametest: " + e.getMessage());
+        }
     }
 }
