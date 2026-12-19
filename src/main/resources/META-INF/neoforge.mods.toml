@@ -21,13 +21,13 @@ config="blockswap.mixins.json"
 [[dependencies.blockswap]]
 modId="neoforge"
 type="required"
-versionRange="[26.1.0,26.2.0)"
+versionRange="[26.2.0,26.3.0)"
 ordering="NONE"
 side="BOTH"
 
 [[dependencies.blockswap]]
 modId="minecraft"
 type="required"
-versionRange="[26.1,26.2)"
+versionRange="[26.2,26.3)"
 ordering="NONE"
 side="BOTH"

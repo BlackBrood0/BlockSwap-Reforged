@@ -51,6 +51,10 @@ public class BlockSwapGameTests {
                 Identifier.fromNamespaceAndPath(BlockSwap.MOD_ID, "default"),
                 new TestEnvironmentDefinition.AllOf(List.of())
         );
+        Holder<TestEnvironmentDefinition<?>> pistonEnv = event.registerEnvironment(
+                Identifier.fromNamespaceAndPath(BlockSwap.MOD_ID, "piston"),
+                new TestEnvironmentDefinition.AllOf(List.of())
+        );
 
         Identifier emptyStructure = Identifier.fromNamespaceAndPath(BlockSwap.MOD_ID, "empty");
 
@@ -69,7 +73,7 @@ public class BlockSwapGameTests {
         register(event, env, "test_option_true_live_placement_stairs_not_swapped", emptyStructure, BlockSwapGameTests::testOptionTrueLivePlacementStairsNotSwapped);
         register(event, env, "test_option_true_dynamic_toggle_between_world_loads", emptyStructure, BlockSwapGameTests::testOptionTrueDynamicToggleBetweenWorldLoads);
         register(event, env, "test_world_gen_chunk_section_swapping_when_natural_only_is_true", emptyStructure, BlockSwapGameTests::testWorldGenChunkSectionSwappingWhenNaturalOnlyIsTrue);
-        register(event, env, "test_option_true_piston_pushing_block", emptyStructure, BlockSwapGameTests::testOptionTruePistonPushingBlock);
+        register(event, pistonEnv, "test_option_true_piston_pushing_block", emptyStructure, BlockSwapGameTests::testOptionTruePistonPushingBlock);
 
         register(event, env, "test_tag_swapper_ore_replacement", emptyStructure, BlockSwapGameTests::testTagSwapperOreReplacement);
         register(event, env, "test_tag_swapper_with_only_natural_gen_player_placement", emptyStructure, BlockSwapGameTests::testTagSwapperWithOnlyNaturalGenPlayerPlacement);
